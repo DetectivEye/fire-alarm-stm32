@@ -26,7 +26,12 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdbool.h>
+#include "config.h"
+#include "sensor.h"
+#include "alarm.h"
+#include "report.h"
+#include "sim.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,7 +52,9 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+static volatile bool tick_1s       = false;  /* TIM2 kesmesi her saniye true yapar */
+static volatile bool reset_pressed = false;  /* Buton kesmesi true yapar           */
+static uint32_t      uptime_s      = 0;      /* Açılıştan beri geçen saniye        */
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -58,6 +65,73 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+/* Sistem durumuna göre LED ve buzzer'ı sür */
+static void Outputs_Update(SystemState_t state)
+{
+    switch (state) {
+    case SYS_STATE_ALARM:
+        HAL_GPIO_WritePin(LED_ALARM_GPIO_Port, LED_ALARM_Pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(BUZZER_GPIO_Port,    BUZZER_Pin,    GPIO_PIN_SET);
+        break;
+
+    case SYS_STATE_FAULT:
+        HAL_GPIO_TogglePin(LED_ALARM_GPIO_Port, LED_ALARM_Pin);   /* Yanıp söner */
+        HAL_GPIO_WritePin(BUZZER_GPIO_Port, BUZZER_Pin, GPIO_PIN_RESET);
+        break;
+
+    case SYS_STATE_NORMAL:
+    default:
+        HAL_GPIO_WritePin(LED_ALARM_GPIO_Port, LED_ALARM_Pin, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(BUZZER_GPIO_Port,    BUZZER_Pin,    GPIO_PIN_RESET);
+        break;
+    }
+}
+
+/* Her saniye bir kez çalışan ana iş */
+static void App_Tick(void)
+{
+    SensorData_t  data;
+    SystemState_t state;
+    bool          reset_req;
+
+#if SIMULATION_MODE
+    /* Yeni bir senaryo adımı başladıysa açıklamasını yazdır */
+    const char *note = Sim_GetNote();
+    if (note != NULL) {
+        Report_Event(uptime_s, "SIM", note);
+    }
+#endif
+
+    /* 1. Sensörleri oku */
+    Sensor_Update(&data);
+
+    /* 2. Durumu güncelle */
+    state = Alarm_Update(&data);
+
+    /* 3. Reset isteği var mı? (gerçek buton veya simülasyon) */
+    reset_req = reset_pressed;
+    reset_pressed = false;
+#if SIMULATION_MODE
+    reset_req = reset_req || Sim_IsResetPressed();
+#endif
+    if (reset_req) {
+        ResetResult_t r = Alarm_RequestReset(&data);
+        Report_Event(uptime_s, "RESET", Alarm_ResetResultToString(r));
+        state = Alarm_GetState();
+    }
+
+    /* 4. Çıkışları sür */
+    Outputs_Update(state);
+
+    /* 5. UART'tan raporla */
+    Report_Status(uptime_s, &data, state);
+
+#if SIMULATION_MODE
+    Sim_Advance();
+#endif
+    uptime_s++;
+}
 
 /* USER CODE END 0 */
 
@@ -95,7 +169,9 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
-
+  Report_Banner();
+  Sensor_Init();                     /* ADC + DMA başlat        */
+  HAL_TIM_Base_Start_IT(&htim2);     /* 1 Hz kesmeyi başlat     */
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -105,6 +181,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    if (tick_1s) {
+        tick_1s = false;
+        App_Tick();
+    }
   }
   /* USER CODE END 3 */
 }
@@ -156,6 +236,22 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+/* TIM2 her 1 saniyede bir buraya düşer */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    if (htim->Instance == TIM2) {
+        tick_1s = true;
+    }
+}
+
+/* Reset butonuna basıldığında (falling edge) buraya düşer */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+    if (GPIO_Pin == BTN_RESET_Pin) {
+        reset_pressed = true;
+    }
+}
 
 /* USER CODE END 4 */
 
