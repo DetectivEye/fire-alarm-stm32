@@ -13,15 +13,17 @@ void Sensor_Init(void)
     HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_buf, 2);
 }
 
+/* Bölmeden önce bölenin yarısı eklenir: tam sayı bölmede
+ * aşağı yuvarlama yerine en yakın değere yuvarlama sağlar. */
 static uint8_t RawToSmokePct(uint16_t raw)
 {
-    return (uint8_t)(((uint32_t)raw * 100U) / ADC_MAX_VALUE);
+    return (uint8_t)(((uint32_t)raw * 100U + ADC_MAX_VALUE / 2U) / ADC_MAX_VALUE);
 }
 
 static int16_t RawToTempX10(uint16_t raw)
 {
-    uint32_t mv = ((uint32_t)raw * ADC_VREF_MV) / ADC_MAX_VALUE;   /* ADC -> mV     */
-    return (int16_t)((mv * 10U) / TEMP_MV_PER_DEG);                /* mV  -> °C x10 */
+    uint32_t mv = ((uint32_t)raw * ADC_VREF_MV + ADC_MAX_VALUE / 2U) / ADC_MAX_VALUE;  /* ADC -> mV     */
+    return (int16_t)((mv * 10U) / TEMP_MV_PER_DEG);                                   /* mV  -> °C x10 */
 }
 
 static bool IsRawOutOfRange(uint16_t raw)
