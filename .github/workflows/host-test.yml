@@ -1,0 +1,12 @@
+name: Host simulation test
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run scenario
+        run: make -C test run
