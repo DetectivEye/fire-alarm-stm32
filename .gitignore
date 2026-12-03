@@ -1,0 +1,11 @@
+# Build output
+Debug/
+Release/
+
+# IDE local settings
+.settings/
+*.launch
+
+# OS
+Thumbs.db
+.DS_Store
